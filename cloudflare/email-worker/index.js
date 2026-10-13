@@ -30,7 +30,10 @@ export default {
 
     // PDF en documenten hebben prioriteit; afbeeldingen zonder naam zijn logo's in handtekeningen.
     // application/octet-stream met .pdf extensie wordt ook herkend.
+    // Binnen elk type: voorkeur voor bijlagen MÉT bestandsnaam (echte bijlagen),
+    // daarna naamloos (inline handtekening-logo's komen vaak als naamloze PDF).
     const attachment =
+      email.attachments?.find((a) => a.mimeType === "application/pdf" && a.filename) ||
       email.attachments?.find((a) => a.mimeType === "application/pdf") ||
       email.attachments?.find(
         (a) =>

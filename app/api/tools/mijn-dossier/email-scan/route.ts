@@ -179,7 +179,7 @@ Formaat:
   "datum": "YYYY-MM-DD of null als onbekend",
   "onderwerp": "max 4 woorden",
   "mappad": "altijd exact dit formaat: Afzender/Onderwerp/Jaartal — bijv. Belastingdienst/Omzetbelasting/2026 of Gemeente Amsterdam/Parkeervergunning/2025. Gebruik de officiële naam van de afzender, een kort onderwerp (max 2 woorden), en het jaar van het document.",
-  "bestandsnaam": "bestandsnaam zonder extensie, formaat: YYYY-MM-DD_onderwerp_afzender (alles lowercase, spaties als koppelteken)",
+  "bestandsnaam": "bestandsnaam zonder extensie, formaat: YYYY-MM-DD_onderwerp_afzender (alles lowercase, spaties als koppelteken). Als de datum onbekend is, laat de datum weg: onderwerp_afzender. Gebruik nooit de letterlijke tekst 'null'.",
   "samenvatting": "één zin die het document beschrijft",
   "actie": "concrete actie die ondernomen moet worden — null als er geen actie vereist is",
   "actie_deadline": "YYYY-MM-DD van de uiterste datum voor de actie, of null",
@@ -197,7 +197,9 @@ Formaat:
     return NextResponse.json({ error: "AI-analyse mislukt" }, { status: 500 });
   }
 
-  const bestandsnaam = analysis.bestandsnaam ?? filename.replace(/\.[^.]+$/, "") ?? "document";
+  const rawBestandsnaam = analysis.bestandsnaam ?? filename.replace(/\.[^.]+$/, "") ?? "document";
+  // Claude schrijft soms letterlijk "null_..." als datum ontbreekt — dat strippen we
+  const bestandsnaam = rawBestandsnaam.replace(/^null[_-]/i, "");
   const fullFilename = `${bestandsnaam}.pdf`;
   const matchedGezinslid = analysis.gezinslid
     ? (familyMemberNames.find(n => n === analysis.gezinslid) ??
