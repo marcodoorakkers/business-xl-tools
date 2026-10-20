@@ -391,6 +391,14 @@ Route: `dossier/archief/page.tsx` — API: `documents/route.ts`
 - Geen huidig wachtwoord nodig (recovery session via e-maillink)
 - Na reset: redirect naar `/dossier` voor NMMPK-gebruikers, `/dashboard` voor TST
 
+### Supabase grant-vereiste (vanaf 30 oktober 2026)
+Elke nieuwe migratie die een tabel aanmaakt moet expliciete GRANTs bevatten. Bestaande tabellen zijn niet geraakt. Voeg dit toe aan elke nieuwe `CREATE TABLE`:
+```sql
+grant select on public.jouw_tabel to anon;
+grant select, insert, update, delete on public.jouw_tabel to authenticated;
+grant select, insert, update, delete on public.jouw_tabel to service_role;
+```
+
 ### Supabase Auth instellingen (geconfigureerd)
 - Secure email change: aan
 - Secure password change: aan (sessie < 24u vereist)
