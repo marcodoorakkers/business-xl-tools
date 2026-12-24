@@ -235,6 +235,7 @@ export default function GezinDossierPage() {
           afzender: a.afzender,
           mappad,
           file_url: fileUrl ?? null,
+          gezinslid: gezinslid || null,
         }),
       });
       fetch("/api/tools/mijn-dossier/sync-actielijst", { method: "POST" }).catch(() => {});

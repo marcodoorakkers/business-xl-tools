@@ -300,6 +300,7 @@ Formaat:
       afzender: analysis.afzender ?? null,
       mappad: mappad ?? null,
       file_url: fileUrl,
+      gezinslid: gezinslid ?? null,
       status: "open",
     });
   }

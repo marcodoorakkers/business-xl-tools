@@ -116,6 +116,7 @@ interface DocumentAction {
   afzender: string | null;
   mappad: string | null;
   file_url: string | null;
+  gezinslid: string | null;
   created_at: string;
 }
 
@@ -199,6 +200,16 @@ export default function GezinActiesPage() {
   const filtered = actions.filter(a => a.status === filter);
   const openCount = actions.filter(a => a.status === "open").length;
 
+  // Groepeer per geadresseerde — alleen als er minstens 2 verschillende zijn
+  const groupKeys = [...new Set(filtered.map(a => a.gezinslid ?? ""))];
+  const showGroups = groupKeys.length > 1 || (groupKeys.length === 1 && groupKeys[0] !== "");
+  const groups: { label: string; items: DocumentAction[] }[] = showGroups
+    ? groupKeys.map(key => ({
+        label: key || "Gemeenschappelijk",
+        items: filtered.filter(a => (a.gezinslid ?? "") === key),
+      }))
+    : [{ label: "", items: filtered }];
+
   return (
     <div className="min-h-screen bg-white md:pt-14">
       <main className="max-w-lg mx-auto px-6 py-8 pb-24">
@@ -251,126 +262,141 @@ export default function GezinActiesPage() {
             )}
           </div>
         ) : (
-          <div className="space-y-3">
-            {filtered.map((action) => {
-              const dl = deadlineInfo(action.deadline);
-              const isUpdating = updating === action.id;
+          <div className="space-y-6">
+            {groups.map(({ label, items }) => (
+              <div key={label}>
+                {showGroups && (
+                  <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3 flex items-center gap-1.5">
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                    </svg>
+                    {label}
+                    <span className="ml-auto font-normal normal-case tracking-normal text-gray-400">{items.length} actie{items.length !== 1 ? "s" : ""}</span>
+                  </h2>
+                )}
+                <div className="space-y-3">
+                  {items.map((action) => {
+                    const dl = deadlineInfo(action.deadline);
+                    const isUpdating = updating === action.id;
 
-              return (
-                <div
-                  key={action.id}
-                  className={`bg-white border border-gray-100 rounded-2xl overflow-hidden transition-opacity ${isUpdating ? "opacity-50" : ""}`}
-                >
-                  {filter === "open" && (
-                    <div className={`h-1.5 w-full ${
-                      dl.urgency === "overdue" || dl.urgency === "today" ? "bg-red-400" :
-                      dl.urgency === "soon" ? "bg-orange-400" : "bg-amber-400"
-                    }`} />
-                  )}
-
-                  <div className="p-5">
-                    <div className="flex items-start gap-4">
-                      {filter === "open" ? (
-                        <button
-                          onClick={() => updateStatus(action.id, "gedaan")}
-                          disabled={isUpdating}
-                          title="Markeer als gedaan"
-                          className="mt-0.5 w-6 h-6 rounded-full border-2 border-gray-300 hover:border-amber-500 hover:bg-amber-50 shrink-0 transition-colors"
-                        />
-                      ) : (
-                        <span className="w-6 h-6 rounded-full bg-gray-100 shrink-0 mt-0.5 flex items-center justify-center">
-                          <svg className="w-3.5 h-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                          </svg>
-                        </span>
-                      )}
-
-                      <div className="flex-1 min-w-0">
+                    return (
+                      <div
+                        key={action.id}
+                        className={`bg-white border border-gray-100 rounded-2xl overflow-hidden transition-opacity ${isUpdating ? "opacity-50" : ""}`}
+                      >
                         {filter === "open" && (
-                          <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-full mb-1.5 ${
-                            dl.urgency === "overdue" || dl.urgency === "today" ? "bg-red-100 text-red-700" :
-                            dl.urgency === "soon" ? "bg-orange-100 text-orange-700" : "bg-amber-100 text-amber-700"
-                          }`}>
-                            {dl.urgency === "overdue" ? "⚠️ Te laat" : "⏳ Te doen"}
-                          </span>
+                          <div className={`h-1.5 w-full ${
+                            dl.urgency === "overdue" || dl.urgency === "today" ? "bg-red-400" :
+                            dl.urgency === "soon" ? "bg-orange-400" : "bg-amber-400"
+                          }`} />
                         )}
 
-                        <p className="font-semibold text-gray-900 text-sm leading-snug mb-1">{action.actie}</p>
-                        {action.afzender && (
-                          <p className="text-xs text-gray-500">Van: {action.afzender}</p>
-                        )}
-                        {action.file_url && (
-                          <a
-                            href={action.file_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-block text-xs text-amber-600 hover:text-amber-800 font-medium mt-0.5 transition-colors"
-                          >
-                            Document openen →
-                          </a>
-                        )}
-                        <div className="flex items-center gap-2 flex-wrap mt-2">
-                          {action.deadline && (
-                            <span className={`text-xs font-medium px-2.5 py-1 rounded-full border ${
-                              filter === "open" ? URGENCY_STYLES[dl.urgency] : "bg-gray-50 border-gray-200 text-gray-500"
-                            }`}>
-                              {filter === "open"
-                                ? dl.label
-                                : new Date(action.deadline).toLocaleDateString("nl-NL", { day: "numeric", month: "long" })}
-                            </span>
+                        <div className="p-5">
+                          <div className="flex items-start gap-4">
+                            {filter === "open" ? (
+                              <button
+                                onClick={() => updateStatus(action.id, "gedaan")}
+                                disabled={isUpdating}
+                                title="Markeer als gedaan"
+                                className="mt-0.5 w-6 h-6 rounded-full border-2 border-gray-300 hover:border-amber-500 hover:bg-amber-50 shrink-0 transition-colors"
+                              />
+                            ) : (
+                              <span className="w-6 h-6 rounded-full bg-gray-100 shrink-0 mt-0.5 flex items-center justify-center">
+                                <svg className="w-3.5 h-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                                </svg>
+                              </span>
+                            )}
+
+                            <div className="flex-1 min-w-0">
+                              {filter === "open" && (
+                                <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-full mb-1.5 ${
+                                  dl.urgency === "overdue" || dl.urgency === "today" ? "bg-red-100 text-red-700" :
+                                  dl.urgency === "soon" ? "bg-orange-100 text-orange-700" : "bg-amber-100 text-amber-700"
+                                }`}>
+                                  {dl.urgency === "overdue" ? "⚠️ Te laat" : "⏳ Te doen"}
+                                </span>
+                              )}
+
+                              <p className="font-semibold text-gray-900 text-sm leading-snug mb-1">{action.actie}</p>
+                              {action.afzender && (
+                                <p className="text-xs text-gray-500">Van: {action.afzender}</p>
+                              )}
+                              {action.file_url && (
+                                <a
+                                  href={action.file_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-block text-xs text-amber-600 hover:text-amber-800 font-medium mt-0.5 transition-colors"
+                                >
+                                  Document openen →
+                                </a>
+                              )}
+                              <div className="flex items-center gap-2 flex-wrap mt-2">
+                                {action.deadline && (
+                                  <span className={`text-xs font-medium px-2.5 py-1 rounded-full border ${
+                                    filter === "open" ? URGENCY_STYLES[dl.urgency] : "bg-gray-50 border-gray-200 text-gray-500"
+                                  }`}>
+                                    {filter === "open"
+                                      ? dl.label
+                                      : new Date(action.deadline).toLocaleDateString("nl-NL", { day: "numeric", month: "long" })}
+                                  </span>
+                                )}
+                                {action.deadline && filter === "open" && (
+                                  <CalendarButton
+                                    actie={action.actie}
+                                    deadline={action.deadline}
+                                    afzender={action.afzender}
+                                    fileUrl={action.file_url ?? null}
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {filter === "open" && (
+                            <div className="flex items-center justify-between mt-4 pt-3 border-t border-gray-100">
+                              <button
+                                onClick={() => updateStatus(action.id, "gedaan")}
+                                disabled={isUpdating}
+                                className="flex items-center gap-2 bg-gray-900 hover:bg-gray-700 text-white text-sm font-semibold px-5 py-2 rounded-xl transition-colors"
+                              >
+                                <span>✓</span> Markeer als gedaan
+                              </button>
+                              <button
+                                onClick={() => updateStatus(action.id, "overgeslagen")}
+                                disabled={isUpdating}
+                                className="text-xs text-gray-400 hover:text-gray-600 transition-colors"
+                              >
+                                Overslaan
+                              </button>
+                            </div>
                           )}
-                          {action.deadline && filter === "open" && (
-                            <CalendarButton
-                              actie={action.actie}
-                              deadline={action.deadline}
-                              afzender={action.afzender}
-                              fileUrl={action.file_url ?? null}
-                            />
+                          {filter !== "open" && (
+                            <div className="flex gap-2 mt-4 pt-3 border-t border-gray-100">
+                              <button
+                                onClick={() => updateStatus(action.id, "open")}
+                                disabled={isUpdating}
+                                className="text-xs text-amber-600 hover:text-amber-800 font-medium transition-colors"
+                              >
+                                Heropen
+                              </button>
+                              <button
+                                onClick={() => deleteAction(action.id)}
+                                disabled={isUpdating}
+                                className="text-xs text-red-400 hover:text-red-600 font-medium transition-colors ml-auto"
+                              >
+                                Verwijderen
+                              </button>
+                            </div>
                           )}
                         </div>
                       </div>
-                    </div>
-
-                    {filter === "open" && (
-                      <div className="flex items-center justify-between mt-4 pt-3 border-t border-gray-100">
-                        <button
-                          onClick={() => updateStatus(action.id, "gedaan")}
-                          disabled={isUpdating}
-                          className="flex items-center gap-2 bg-gray-900 hover:bg-gray-700 text-white text-sm font-semibold px-5 py-2 rounded-xl transition-colors"
-                        >
-                          <span>✓</span> Markeer als gedaan
-                        </button>
-                        <button
-                          onClick={() => updateStatus(action.id, "overgeslagen")}
-                          disabled={isUpdating}
-                          className="text-xs text-gray-400 hover:text-gray-600 transition-colors"
-                        >
-                          Overslaan
-                        </button>
-                      </div>
-                    )}
-                    {filter !== "open" && (
-                      <div className="flex gap-2 mt-4 pt-3 border-t border-gray-100">
-                        <button
-                          onClick={() => updateStatus(action.id, "open")}
-                          disabled={isUpdating}
-                          className="text-xs text-amber-600 hover:text-amber-800 font-medium transition-colors"
-                        >
-                          Heropen
-                        </button>
-                        <button
-                          onClick={() => deleteAction(action.id)}
-                          disabled={isUpdating}
-                          className="text-xs text-red-400 hover:text-red-600 font-medium transition-colors ml-auto"
-                        >
-                          Verwijderen
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         )}
       </main>
