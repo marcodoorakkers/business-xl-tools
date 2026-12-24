@@ -37,89 +37,6 @@ const DOC_ICONS: Record<string, string> = {
 
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-async function autoCropImage(file: File): Promise<File> {
-  // Only crop camera JPEGs — PNGs are screenshots/downloads where corner sampling
-  // detects UI chrome instead of table background, making the algorithm unreliable.
-  if (file.type !== "image/jpeg") return file;
-  return new Promise((resolve) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      try {
-        const { width, height } = img;
-        const DETECT = 400;
-        const scale = Math.min(1, DETECT / Math.max(width, height));
-        const dw = Math.round(width * scale);
-        const dh = Math.round(height * scale);
-        const dc = document.createElement("canvas");
-        dc.width = dw; dc.height = dh;
-        const dctx = dc.getContext("2d");
-        if (!dctx) { URL.revokeObjectURL(url); resolve(file); return; }
-        dctx.drawImage(img, 0, 0, dw, dh);
-        const { data } = dctx.getImageData(0, 0, dw, dh);
-
-        const cs = Math.max(4, Math.floor(Math.min(dw, dh) * 0.08));
-        const bgBrights: number[] = [];
-        for (let y = 0; y < cs; y++) {
-          for (let x = 0; x < cs; x++) {
-            for (const [cy, cx] of [[y,x],[y,dw-1-x],[dh-1-y,x],[dh-1-y,dw-1-x]] as [number,number][]) {
-              const i = (cy * dw + cx) * 4;
-              bgBrights.push((data[i] + data[i+1] + data[i+2]) / 3);
-            }
-          }
-        }
-        bgBrights.sort((a, b) => a - b);
-        const bgMedian = bgBrights[Math.floor(bgBrights.length / 2)];
-        const thr = Math.max(bgMedian + 50, 150);
-
-        let top = dh, bottom = 0, left = dw, right = 0;
-        for (let y = 0; y < dh; y++) {
-          for (let x = 0; x < dw; x++) {
-            const i = (y * dw + x) * 4;
-            if ((data[i] + data[i + 1] + data[i + 2]) / 3 >= thr) {
-              if (y < top) top = y;
-              if (y > bottom) bottom = y;
-              if (x < left) left = x;
-              if (x > right) right = x;
-            }
-          }
-        }
-
-        if (top >= bottom || left >= right) { URL.revokeObjectURL(url); resolve(file); return; }
-        if ((right - left) > dw * 0.95 && (bottom - top) > dh * 0.95) {
-          URL.revokeObjectURL(url); resolve(file); return;
-        }
-        if ((right - left) < dw * 0.30 || (bottom - top) < dh * 0.30) {
-          URL.revokeObjectURL(url); resolve(file); return;
-        }
-
-        const pad = Math.max(2, Math.round(Math.min(dw, dh) * 0.03));
-        const cl = Math.max(0, Math.round((left - pad) / scale));
-        const ct = Math.max(0, Math.round((top - pad) / scale));
-        const cr = Math.min(width, Math.round((right + pad) / scale));
-        const cb = Math.min(height, Math.round((bottom + pad) / scale));
-        const cw = cr - cl, ch = cb - ct;
-        if (cw < 10 || ch < 10) { URL.revokeObjectURL(url); resolve(file); return; }
-
-        const cc = document.createElement("canvas");
-        cc.width = cw; cc.height = ch;
-        const cctx = cc.getContext("2d");
-        if (!cctx) { URL.revokeObjectURL(url); resolve(file); return; }
-        cctx.drawImage(img, cl, ct, cw, ch, 0, 0, cw, ch);
-        cc.toBlob((blob) => {
-          URL.revokeObjectURL(url);
-          resolve(blob ? new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" }) : file);
-        }, "image/jpeg", 0.92);
-      } catch {
-        URL.revokeObjectURL(url);
-        resolve(file);
-      }
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
-    img.src = url;
-  });
-}
-
 async function compressImage(file: File): Promise<File> {
   if (!file.type.startsWith("image/")) return file;
   return new Promise((resolve) => {
@@ -192,18 +109,10 @@ export default function GezinDossierPage() {
   const [archiveRoot, setArchiveRoot] = useState("Archief");
   const [storagePreference, setStoragePreference] = useState<"local" | "onedrive" | "dropbox" | "googledrive">("local");
   const [folderStructure, setFolderStructure] = useState<"by_subject" | "by_person">("by_subject");
-  const [autoCrop, setAutoCrop] = useState(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pageInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
-  const [isNative, setIsNative] = useState(false);
-
-  useEffect(() => {
-    import("@capacitor/core").then(({ Capacitor }) => {
-      setIsNative(Capacitor.isNativePlatform());
-    }).catch(() => {});
-  }, []);
 
   useEffect(() => {
     fetch("/api/tools/mijn-dossier/onedrive/status", { cache: "no-store" })
@@ -219,7 +128,6 @@ export default function GezinDossierPage() {
         googleDriveArchiveRoot: string;
         storagePreference: string;
         folderStructure?: string;
-        autoCrop?: boolean;
       }) => {
         setOneDriveConnected(data.connected);
         setDropboxConnected(data.dropboxConnected);
@@ -230,7 +138,6 @@ export default function GezinDossierPage() {
         setMembersLoaded(true);
         setStoragePreference((data.storagePreference ?? "local") as "local" | "onedrive" | "dropbox" | "googledrive");
         setFolderStructure((data.folderStructure ?? "by_subject") as "by_subject" | "by_person");
-        setAutoCrop(data.autoCrop ?? false);
       })
       .catch(() => {});
 
@@ -253,37 +160,8 @@ export default function GezinDossierPage() {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const takeNativePhoto = useCallback(async () => {
-    try {
-      const { Camera, CameraResultType, CameraSource } = await import("@capacitor/camera");
-      const photo = await Camera.getPhoto({
-        quality: 90,
-        allowEditing: false,
-        resultType: CameraResultType.Base64,
-        source: CameraSource.Prompt,
-        promptLabelHeader: "Document scannen",
-        promptLabelPhoto: "Kies uit fotobibliotheek",
-        promptLabelPicture: "Foto maken",
-      });
-      if (!photo.base64String) return;
-      const mime = `image/${photo.format === "jpeg" ? "jpeg" : photo.format}`;
-      const bytes = atob(photo.base64String);
-      const arr = new Uint8Array(bytes.length);
-      for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
-      const file = new File([arr], `scan.${photo.format}`, { type: mime });
-      await addFiles([file]);
-    } catch (err: unknown) {
-      if (err instanceof Error && (err.message?.includes("cancelled") || err.message?.includes("User cancelled"))) return;
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   const addFiles = useCallback(async (newFiles: File[]) => {
     if (newFiles.length === 0) return;
-    // Auto-crop images before showing preview (if enabled in settings)
-    const processed = autoCrop
-      ? await Promise.all(newFiles.map(f => autoCropImage(f)))
-      : newFiles;
-    newFiles = processed;
     const newPreviews = await Promise.all(newFiles.map(f =>
       new Promise<string>(resolve => {
         if (!f.type.startsWith("image/")) { resolve(""); return; }
@@ -303,7 +181,7 @@ export default function GezinDossierPage() {
       return next;
     });
     setPreviews(prev => [...prev, ...newPreviews]);
-  }, [autoCrop]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function removeFile(index: number) {
     const next = files.filter((_, i) => i !== index);
@@ -324,11 +202,7 @@ export default function GezinDossierPage() {
     }
     try {
       const res = await fetch("/api/tools/mijn-dossier", { method: "POST", body: formData });
-      const text = await res.text();
-      if (!text) throw new Error("Geen reactie van server. Probeer het opnieuw.");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let data: any;
-      try { data = JSON.parse(text); } catch { throw new Error("Ongeldig antwoord van server. Probeer het opnieuw."); }
+      const data = await res.json();
       if (data.error) throw new Error(data.error);
       setAnalysis(data);
       setMappad(data.mappad ?? "");
@@ -361,6 +235,7 @@ export default function GezinDossierPage() {
           afzender: a.afzender,
           mappad,
           file_url: fileUrl ?? null,
+          gezinslid: gezinslid || null,
         }),
       });
       fetch("/api/tools/mijn-dossier/sync-actielijst", { method: "POST" }).catch(() => {});
@@ -424,11 +299,7 @@ export default function GezinDossierPage() {
 
     try {
       const res = await fetch(endpoint, { method: "POST", body: fd });
-      const text = await res.text();
-      if (!text) { setErrorMsg("Geen reactie van server bij uploaden. Probeer opnieuw."); setStep("error"); return; }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let data: any;
-      try { data = JSON.parse(text); } catch { setErrorMsg("Ongeldig antwoord bij uploaden. Probeer opnieuw."); setStep("error"); return; }
+      const data = await res.json();
       if (data.error) { setErrorMsg(data.error); setStep("error"); return; }
 
       if (includeActie && analysis.actie) await saveActie(analysis, data.webUrl);
@@ -496,7 +367,7 @@ export default function GezinDossierPage() {
               className={`border-2 border-dashed rounded-3xl p-10 text-center transition-colors cursor-pointer ${
                 dragOver ? "border-amber-400 bg-amber-100" : "border-amber-200 bg-white hover:border-amber-400 hover:bg-amber-50"
               }`}
-              onClick={() => isNative ? takeNativePhoto() : fileInputRef.current?.click()}
+              onClick={() => fileInputRef.current?.click()}
               onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
               onDragLeave={() => setDragOver(false)}
               onDrop={(e) => {
@@ -556,7 +427,7 @@ export default function GezinDossierPage() {
                 </div>
               ))}
               <button
-                onClick={() => isNative ? takeNativePhoto() : pageInputRef.current?.click()}
+                onClick={() => pageInputRef.current?.click()}
                 className="aspect-[3/4] border-2 border-dashed border-amber-200 rounded-xl flex flex-col items-center justify-center text-amber-400 hover:border-amber-400 hover:bg-amber-50 transition-colors"
               >
                 <span className="text-2xl">+</span>
@@ -761,24 +632,10 @@ export default function GezinDossierPage() {
                 </a>
               </>
             ) : (
-              <>
-                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-4 text-left flex items-start gap-3">
-                  <svg className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
-                  </svg>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-amber-800 mb-1">Sla op in de cloud</p>
-                    <p className="text-sm text-amber-700 mb-2">Koppel OneDrive, Dropbox of Google Drive zodat je dit document altijd kunt terugvinden.</p>
-                    <Link href="/dossier/instellingen" className="text-sm font-semibold text-amber-700 hover:text-amber-900">
-                      Cloudopslag koppelen →
-                    </Link>
-                  </div>
-                </div>
-                <div className="bg-gray-50 border border-gray-100 rounded-2xl p-4 mb-6 text-left">
-                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Bewaar het bestand in</p>
-                  <p className="text-sm text-gray-700 font-mono break-all">{savedInfo.pad}</p>
-                </div>
-              </>
+              <div className="bg-gray-50 border border-gray-100 rounded-2xl p-4 mb-6 text-left">
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Bewaar het bestand in</p>
+                <p className="text-sm text-gray-700 font-mono break-all">{savedInfo.pad}</p>
+              </div>
             )}
             {includeActie && analysis?.actie && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-6 text-left">
@@ -838,29 +695,14 @@ export default function GezinDossierPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
               </svg>
             </div>
-            {errorMsg === "Niet genoeg credits" ? (
-              <>
-                <h2 className="text-xl font-bold text-gray-900 mb-2">Credits zijn op</h2>
-                <p className="text-sm text-gray-500 mb-6">Koop een bundel om door te scannen. Credits vervallen nooit.</p>
-                <Link
-                  href="/gezin/account"
-                  className="inline-block bg-amber-500 hover:bg-amber-600 text-white font-semibold py-3 px-8 rounded-2xl transition-colors"
-                >
-                  Credits kopen →
-                </Link>
-              </>
-            ) : (
-              <>
-                <h2 className="text-xl font-bold text-gray-900 mb-2">Er ging iets mis</h2>
-                <p className="text-sm text-red-500 mb-6">{errorMsg}</p>
-                <button
-                  onClick={reset}
-                  className="bg-amber-500 hover:bg-amber-600 text-white font-semibold py-3 px-8 rounded-2xl transition-colors"
-                >
-                  Opnieuw proberen
-                </button>
-              </>
-            )}
+            <h2 className="text-xl font-bold text-gray-900 mb-2">Er ging iets mis</h2>
+            <p className="text-sm text-red-500 mb-6">{errorMsg}</p>
+            <button
+              onClick={reset}
+              className="bg-amber-500 hover:bg-amber-600 text-white font-semibold py-3 px-8 rounded-2xl transition-colors"
+            >
+              Opnieuw proberen
+            </button>
           </div>
         )}
       </main>
